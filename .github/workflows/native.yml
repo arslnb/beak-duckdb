@@ -1,0 +1,36 @@
+name: Check native DuckDB extension
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  extension:
+    name: DuckDB 2.0.1 · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    env:
+      PYTHONUTF8: "1"
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: duckdb/duckdb
+          ref: 8d78114e90a53823803660bf821f6073ac87da8c # v2.0.1
+          fetch-depth: 1
+          path: build/duckdb
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compile production and isolated fixture modules and run offline tests
+        run: python scripts/ci_native.py

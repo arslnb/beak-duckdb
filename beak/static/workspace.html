@@ -1,0 +1,25 @@
+<header>
+  <nav aria-label="Workspace">
+    <a class="logo" href="/"><img width="40" height="38" src="/beak.svg" alt="" />Beak</a>
+    <span class="divider"></span>
+    <button id="catalog" aria-controls="browser-panel" disabled>
+      <i data-icon="db"></i>Data browser
+    </button>
+    <span class="spacer"></span>
+    <button id="history" aria-label="Query history" aria-haspopup="dialog">
+      <i data-icon="history"></i><span>History</span>
+    </button>
+    <button id="help" aria-label="Query guide" aria-haspopup="dialog">
+      <i data-icon="book"></i><span>Guide</span>
+    </button>
+    <span class="divider"></span>
+    <span id="connection"><b></b>Local DuckDB</span>
+  </nav>
+</header>
+<dialog aria-labelledby="dialog-title">
+  <div class="toolbar">
+    <h2 id="dialog-title"></h2>
+    <button id="close" aria-label="Close"><i data-icon="close"></i></button>
+  </div>
+  <div id="dialog-content"></div>
+</dialog>

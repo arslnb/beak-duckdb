@@ -1,0 +1,48 @@
+# name: test/sql/beak.test
+# description: Beak catalog and local validation without any provider requests
+# group: [beak]
+
+require beak
+
+statement ok
+CREATE TABLE "first table" ("id" INT PRIMARY KEY, "note" VARCHAR)
+
+statement ok
+CREATE TABLE measurements (parent_id INT REFERENCES "first table"(id), reading DOUBLE)
+
+statement ok
+INSERT INTO "first table" VALUES (42, 'private value')
+
+query III
+SELECT contains(beak_schema(), 'first table')::INTEGER, contains(beak_schema(), 'parent_id')::INTEGER, contains(beak_schema(), 'private value')::INTEGER
+----
+1	1	0
+
+statement ok
+CREATE TEMP VIEW "local view" AS SELECT reading FROM measurements
+
+query I
+SELECT contains(beak_schema(), 'local view')::INTEGER
+----
+1
+
+query I
+SELECT contains(beak_plan(''), 'unsupported')::INTEGER
+----
+1
+
+statement error
+SELECT beak_plan('count', 'unknown')
+----
+Choose jev
+
+statement error
+SELECT beak_sql('count', 'jev', '[]')
+----
+clarifications
+
+# Rejecting a request must leave the current database usable.
+query I
+SELECT count(*) FROM "first table"
+----
+1

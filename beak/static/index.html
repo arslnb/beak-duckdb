@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f8f9f7" />
+    <title>Beak · DuckDB playground</title>
+    <link rel="icon" href="/beak.svg" />
+    <link rel="stylesheet" href="/workspace.css" />
+    <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/browser.css" />
+    <link rel="stylesheet" href="/flow.css" />
+    <script src="/app.js" type="module"></script>
+  </head>
+  <body>
+    <!-- workspace -->
+    <main>
+      <section class="question">
+        <div class="heading">
+          <h1>Ask your data</h1>
+          <p id="privacy">
+            <code id="model" hidden></code><code id="openai-model" hidden></code>
+            <span id="disclosure">DuckDB runs SQL locally.</span>
+          </p>
+        </div>
+        <div id="run-options">
+          <div id="modes" role="group" aria-label="Query mode">
+            <button id="mode-jev" data-mode="jev" aria-pressed="true"><i data-icon="branch"></i>Jev</button>
+            <button id="mode-openai" data-mode="openai" aria-pressed="false"><i data-icon="code"></i>OpenAI</button>
+            <button id="mode-auto" data-mode="auto" aria-pressed="false"><i data-icon="recover"></i>Jev + recovery</button>
+          </div>
+          <span id="mode-help"></span>
+          <button id="compare" role="switch" aria-checked="false">Compare<span></span></button>
+        </div>
+        <form id="ask">
+          <i data-icon="terminal"></i>
+          <textarea
+            id="question"
+            rows="1"
+            maxlength="6000"
+            required
+            spellcheck="false"
+            placeholder="Ask a question about your data…"
+            aria-label="Question"
+          ></textarea>
+          <button id="run" type="submit" disabled>Run query<i data-icon="enter"></i></button>
+        </form>
+        <div id="examples"></div>
+      </section>
+      <div id="response">
+        <div id="notice" role="status"></div>
+        <div id="route" role="status" hidden></div>
+        <section id="comparison" class="card" aria-label="Model comparison" hidden>
+          <div class="toolbar">
+            <div role="status">
+              <h2 id="comparison-status"></h2>
+              <p id="comparison-message"></p>
+            </div>
+            <div class="compare-actions">
+              <button id="compare-rows" aria-controls="comparison-rows" aria-expanded="false">
+                <i data-icon="table"></i>Compare rows
+              </button>
+              <button id="compare-sql" aria-controls="comparison-sql" aria-expanded="false">
+                <i data-icon="code"></i>Compare SQL
+              </button>
+            </div>
+          </div>
+          <div class="pair">
+            <div id="jev-result"></div>
+            <div id="openai-result"></div>
+          </div>
+          <div id="comparison-rows" class="pair" hidden></div>
+          <div id="comparison-sql" class="pair" hidden></div>
+        </section>
+      </div>
+      <div id="results">
+        <section id="trace" class="card" aria-label="Jev decision tree" hidden>
+          <div class="toolbar">
+            <h2><i data-icon="branch"></i>Decision tree</h2>
+            <button id="all-steps" aria-controls="steps" aria-expanded="false" hidden></button>
+          </div>
+          <p id="phrases"></p>
+          <div id="flow-scroll" tabindex="0" role="region" aria-label="Jev decisions and alternatives">
+            <div id="steps"><svg id="wires" aria-hidden="true"></svg></div>
+            <div id="thinking" role="status" hidden></div>
+          </div>
+          <div class="foot">
+            <span id="validation"></span><span id="plan-time"></span><code id="plan-model"></code>
+          </div>
+        </section>
+        <div id="output">
+          <section id="intent" class="card" hidden>
+            <div><h2 id="intent-status"></h2><p id="intent-reason"></p></div>
+          </section>
+          <div id="waiting" class="card" role="status" hidden></div>
+          <div id="workspace" hidden>
+            <section id="report" class="card" aria-label="Jev report">
+                <div class="toolbar">
+                  <div id="tabs">
+                    <button data-tab="chart"><i data-icon="chart"></i>Chart</button>
+                    <button data-tab="table"><i data-icon="table"></i>Table</button>
+                    <button data-tab="sql"><i data-icon="code"></i>SQL</button>
+                  </div>
+                  <button id="export"></button>
+                </div>
+                <div id="view"></div>
+                <div class="foot report-foot">
+                  <span id="stats"></span>
+                  <span id="usage" class="usage"></span>
+                </div>
+            </section>
+          </div>
+          <section id="join-map" class="card" aria-label="Tables in plan" hidden></section>
+        </div>
+      </div>
+      <section id="data-browser" aria-label="Data browser" class="card" hidden>
+        <button id="show-data" aria-controls="browser-panel" aria-expanded="false" hidden>
+          <i data-icon="db"></i>Data browser<span id="data-summary"></span>
+          <i data-icon="down"></i>
+        </button>
+        <div id="browser-panel">
+          <aside>
+            <h2><i data-icon="db"></i><span id="source"></span></h2>
+            <input type="search" id="find-table" placeholder="Find a table…" aria-label="Find a table" autocomplete="off" hidden />
+            <div id="datasets" role="group" aria-label="Datasets"></div>
+            <div id="local-only"><i data-icon="lock"></i><span></span></div>
+          </aside>
+          <div id="relation">
+            <div class="toolbar">
+              <div class="relation-info">
+                <h2 id="table-name"></h2>
+                <span id="table-meta"></span>
+              </div>
+              <div class="switcher" id="data-modes" role="group" aria-label="Data view">
+                <button data-mode="schema" aria-pressed="true" aria-controls="schema">
+                  <i data-icon="columns"></i>Schema
+                </button>
+                <button data-mode="preview" aria-pressed="false" aria-controls="preview">
+                  <i data-icon="table"></i>Preview
+                </button>
+              </div>
+              <button id="hide-data" aria-label="Collapse data browser" title="Collapse data browser" hidden><i data-icon="up"></i></button>
+            </div>
+            <div id="schema">
+              <table aria-label="Table schema">
+                <thead><tr><th>Column</th><th>DuckDB type</th><th>Role</th><th>Nullable</th><th>Related columns</th></tr></thead>
+                <tbody></tbody>
+              </table>
+              <div class="foot"><i data-icon="info"></i>Choose a column to draft a question. Preview lets you inspect rows locally.</div>
+            </div>
+            <div id="preview" hidden>
+              <div class="preview-tools">
+                <label class="search"><i data-icon="search"></i>
+                  <input id="row-search" type="search" aria-label="Search rows" maxlength="120" autocomplete="off" placeholder="Search rows…" />
+                </label>
+                <div class="pager">
+                  <span id="page-info" aria-live="polite"></span>
+                  <button id="prev-page" aria-label="Previous page" title="Previous page" disabled><i data-icon="left"></i></button>
+                  <button id="next-page" aria-label="Next page" title="Next page" disabled><i data-icon="right"></i></button>
+                </div>
+              </div>
+              <div class="scroll">
+                <table aria-label="Data preview"><thead></thead><tbody></tbody></table>
+                <div id="preview-message" role="status" hidden></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <footer id="about"></footer>
+    </main>
+  </body>
+</html>

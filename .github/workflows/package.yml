@@ -1,0 +1,56 @@
+name: Check Python package
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release-check:
+    name: ${{ matrix.os }} · Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python: ["3.11", "3.12", "3.13"]
+    env:
+      PYTHONUTF8: "1"
+      UV_PYTHON: ${{ matrix.python }}
+      UV_PYTHON_DOWNLOADS: never
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.9.27"
+      # Hosted runners start without the local release tool and dependency caches.
+      - name: Prepare the runner cache without installing Beak
+        shell: bash
+        run: |
+          uv export --frozen --no-dev --no-emit-project --output-file "$RUNNER_TEMP/runtime.txt" --quiet
+          uv run --no-project --with-requirements "$RUNNER_TEMP/runtime.txt" --with 'hatchling>=1.27' python -c 'import hatchling'
+          uvx ruff --version
+          uvx twine --version
+          uvx check-wheel-contents --version
+      - name: Check repeatable builds and test isolated wheel and sdist installs offline
+        run: python scripts/check_release.py
+      - name: Verify exported checksums
+        shell: bash
+        working-directory: dist
+        run: |
+          if [[ "$RUNNER_OS" == "macOS" ]]; then
+            shasum -a 256 -c SHA256SUMS
+          else
+            sha256sum --check SHA256SUMS
+          fi

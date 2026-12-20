@@ -1,0 +1,8 @@
+{
+  "name": "beak",
+  "version-semver": "0.1.0",
+  "dependencies": [
+    "cjson",
+    { "name": "curl", "default-features": false, "features": ["ssl"] }
+  ]
+}
