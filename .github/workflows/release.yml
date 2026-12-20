@@ -1,0 +1,86 @@
+# Local review draft. Intended path after approval: .github/workflows/release.yml
+name: Publish beak-duckdb 0.1.0
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Type beak-duckdb 0.1.0 to publish to production PyPI"
+        required: true
+        type: string
+
+permissions: {}
+concurrency:
+  group: beak-duckdb-pypi
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: >-
+      github.repository == 'arslnb/beak-duckdb' &&
+      github.repository_id == '1503944973' &&
+      github.ref == 'refs/heads/main' &&
+      github.actor == 'arslnb' && github.triggering_actor == 'arslnb' &&
+      inputs.confirm == 'beak-duckdb 0.1.0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 6ab3ba540243d47d83ea0e6d21e81f4abd0b0c6b
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.9.27"
+          enable-cache: false
+      - name: Rebuild the tested release
+        env:
+          SOURCE_DATE_EPOCH: "1580601600"
+          UV_PYTHON_DOWNLOADS: never
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = 6ab3ba540243d47d83ea0e6d21e81f4abd0b0c6b
+          uv build --python 3.12 --out-dir dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: beak-duckdb-0.1.0
+          if-no-files-found: error
+          retention-days: 1
+          path: |
+            dist/beak_duckdb-0.1.0-py3-none-any.whl
+            dist/beak_duckdb-0.1.0.tar.gz
+
+  publish:
+    needs: build
+    if: needs.build.result == 'success' && github.triggering_actor == 'arslnb'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: beak-duckdb-0.1.0
+          path: dist
+      - name: Require exactly the two reviewed files and hashes
+        working-directory: dist
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s dotglob nullglob
+          files=(*)
+          (( ${#files[@]} == 2 ))
+          for file in "${files[@]}"; do
+            [[ -f "$file" && ! -L "$file" ]]
+          done
+          sha256sum --check --strict - <<'EXPECTED'
+          b256ef666211382d1930785b30d15a63c87e860b74e023e8fff3004b4e337303  beak_duckdb-0.1.0-py3-none-any.whl
+          dd297b75cd09708faa2928565b975231d43c2a7e58fbb9f568a24b14800e7c8d  beak_duckdb-0.1.0.tar.gz
+          EXPECTED
+      - name: Publish verified files using PyPI Trusted Publishing
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: dist/
+          skip-existing: false
