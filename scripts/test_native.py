@@ -1,4 +1,4 @@
-"""Test a compiled module in disposable DuckDB CLI processes with provider keys removed."""
+"""Test a compiled module in disposable DuckDB CLI processes without a Jev key."""
 
 import argparse
 import csv
@@ -19,11 +19,7 @@ cli = str(Path(args.duckdb).resolve()) if Path(args.duckdb).is_file() else args.
 
 
 def query(sql, *, error=None):
-    env = {
-        k: v
-        for k, v in os.environ.items()
-        if k.upper() not in {"TYPESAFE_API_KEY", "OPENAI_API_KEY", "BEAK_OPENAI_MODEL"}
-    }
+    env = {k: v for k, v in os.environ.items() if k.upper() != "TYPESAFE_API_KEY"}
     with tempfile.TemporaryDirectory() as tmp:
         init = Path(tmp) / "empty.sql"
         init.write_text("")
@@ -92,26 +88,29 @@ assert [t["name"] for t in first["tables"]] == ["in flight", 'odd"name', "THINGS
 assert first["tables"][0]["columns"][0]["name"] == "time captured"
 assert "in flight" not in str(second) and "things" in str(second)
 assert "TIMESTAMP_MS" in str(first) and "TIMESTAMP_MS" not in str(second)
-query(DDL + "select beak_plan('count', 'bad');", error="Choose jev")
-query(DDL + "select beak_plan('count','jev','[]');", error="clarifications")
+assert query("""
+SELECT function_name, len(parameters)
+FROM duckdb_functions()
+WHERE function_name IN ('beak_schema', 'beak_plan', 'beak_sql', 'beak_ask')
+ORDER BY 1, 2;
+""") == [
+    [name, str(n)]
+    for name in ("beak_ask", "beak_plan", "beak_schema", "beak_sql")
+    for n in ((0,) if name == "beak_schema" else (1, 2))
+]
+query(DDL + "select beak_plan('count', 'bad');", error="clarifications")
+query(DDL + "select beak_sql('count', '[]');", error="clarifications")
+query(DDL + """FROM beak_ask('count', '{"dataset":1}');""", error="string values")
 query(DDL + "select beak_sql(label) from zones;", error="Beak")
-disabled = query(DDL + "SET enable_external_access=false; SELECT beak_plan('count');")
-assert "disabled external access" in disabled[0][0]
+disabled = query(
+    DDL + "SET enable_external_access=false; SELECT beak_plan('count'); SELECT beak_schema();"
+)
+assert "disabled external access" in disabled[0][0] and json.loads(disabled[1][0]) == schema
 if not args.offline_fixture:
-    rows = query(
-        DDL
-        + """
-        SELECT beak_plan('how many?');
-        SET beak_provider='openai';
-        SELECT beak_plan('how many?');
-        SELECT beak_plan('how many?', 'auto');
-    """
-    )
-    jev, llm, auto = [json.loads(row[0]) for row in rows]
+    jev = json.loads(query(DDL + "SELECT beak_plan('how many?');")[0][0])
     assert jev["status"] == "error" and "TYPESAFE_API_KEY" in jev["message"]
-    assert llm["status"] == "error" and "OPENAI_API_KEY" in llm["message"]
-    assert auto["first_attempt"]["provider"] == "jev" and auto["provider"] == "openai"
-    assert all(r["usage"]["calls"] == 0 for r in [jev, llm, auto])
+    assert jev["provider"] == "jev" and jev["usage"]["calls"] == 0 and "sql" not in jev
+    query(DDL + "SELECT beak_sql('how many?');", error="TYPESAFE_API_KEY")
     query(DDL + "FROM beak_ask('how many?');", error="TYPESAFE_API_KEY")
 else:
     rows = query(
@@ -124,6 +123,7 @@ else:
     """
     )
     plan = json.loads(rows[0][0])
+    assert plan["provider"] == "jev" and plan["status"] == "ok"
     assert plan["sql"] == rows[1][0] and "JOIN" in plan["sql"]
     assert "UNSHARED" not in str(plan)
     assert rows[2][0] == "UNSHARED north" and float(rows[2][1]) == 7.5
@@ -132,19 +132,23 @@ else:
     rows = query(
         DDL
         + """
-        SELECT beak_plan('ambiguous','auto');
-        FROM beak_ask('ambiguous','jev','{"dataset":"zones"}');
-        SELECT beak_plan('recover','auto');
-        SELECT beak_plan('count','compare');
+        SELECT beak_plan('ambiguous');
+        SELECT beak_plan('ambiguous','{"dataset":"zones"}');
+        SELECT beak_sql('ambiguous','{"dataset":"zones"}');
+        FROM beak_ask('ambiguous','{"dataset":"zones"}');
+        SELECT beak_plan('unavailable');
         SELECT beak_plan('reject report');
     """
     )
-    assert json.loads(rows[0][0])["status"] == "clarify" and rows[1] == ["2"]
-    recovered = json.loads(rows[2][0])
-    assert recovered["provider"] == "openai" and recovered["first_attempt"]["status"] == "error"
-    assert json.loads(rows[3][0])["openai"]["status"] == "ok"
-    rejected = json.loads(rows[4][0])
+    clarify, clarified = (json.loads(row[0]) for row in rows[:2])
+    assert clarify["status"] == "clarify" and clarify["key"] == "dataset"
+    assert "zones" in clarify["options"] and "sql" not in clarify
+    assert clarified["sql"] == rows[2][0] and rows[3] == ["2"]
+    failed = json.loads(rows[4][0])
+    assert failed["status"] == "error" and failed["usage"]["calls"] == 1 and "sql" not in failed
+    rejected = json.loads(rows[5][0])
     assert rejected["status"] == "unsupported" and "sql" not in rejected
+    query(DDL + "SELECT beak_sql('unavailable');", error="Simulated provider unavailable")
     query(DDL + "FROM beak_ask('reject report');", error="rejected")
     assert query("""
         BEGIN;

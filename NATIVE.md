@@ -1,10 +1,10 @@
 # Native DuckDB extension
 
-Beak registers four C++ functions in DuckDB. It uses the caller's active transaction and reads catalog metadata directly. It does not need Python, a sidecar process, database copies, or a network service on localhost. Use a trusted DuckDB database and trusted SQL. Avoid giving another user access to a session with your provider credentials.
+Beak registers four C++ functions in DuckDB. You can inspect the active schema offline. When you ask a question, [Jev](https://typesafe.ai/) chooses from the tables, fields and operations Beak offers. Beak compiles the SQL locally and asks Jev to check it against your question. The extension uses the caller's active transaction and needs no Python runtime. Use a trusted database and trusted SQL. Avoid sharing a session that has access to your TypeSafe key.
 
 ## Build with DuckDB
 
-The release target is **DuckDB v2.0.1**. C++ extension binaries must match the DuckDB version and platform that loads them. The build uses DuckDB's [C++ extension toolchain](https://duckdb.org/community_extensions/development), including its metadata footer. The local macOS fallback below is a separate compatibility check for one older SDK.
+The release target is **DuckDB v2.0.1**. C++ extension binaries must match the DuckDB version and platform that loads them. The build uses DuckDB's [C++ extension toolchain](https://duckdb.org/community_extensions/development), including its metadata footer. The local macOS build below is a separate compatibility check for one older SDK.
 
 The following must already be available.
 
@@ -52,14 +52,14 @@ python scripts/build_local_macos.py --offline-fixture
 python scripts/test_native.py --offline-fixture build/native/fixture/beak.duckdb_extension
 ```
 
-The fallback writes an unsigned developer module linked to the local DuckDB library. It cannot be loaded into the Python package's DuckDB 2.0.1 engine. Load your own local test module only in a disposable `duckdb -unsigned :memory:` session. Do not enable unsigned extensions in normal use.
+The macOS script writes an unsigned developer module linked to the local DuckDB library. It cannot be loaded into the Python package's DuckDB 2.0.1 engine.
 
-## SQL and provider boundary
+## Inspect the schema offline
 
-Load the exact module you built. These first statements do not contact providers.
+Load the production module you built, adjusting the path for your build directory. For your own unsigned build, use a disposable `duckdb -unsigned :memory:` session. Keep signature checks enabled in normal use. These statements work without a key or a network connection.
 
 ```sql
-LOAD '/absolute/path/to/beak.duckdb_extension';
+LOAD './build/core/extension/beak/beak.duckdb_extension';
 CREATE TABLE readings(station VARCHAR, value DOUBLE);
 INSERT INTO readings VALUES ('A', 2), ('A', 4), ('B', 8);
 SELECT beak_schema();
@@ -67,29 +67,34 @@ SELECT beak_schema();
 
 `beak_schema()` returns JSON text showing current tables, available views, column types, primary keys and declared foreign keys. It reads no rows. Temporary names take precedence. A view whose column metadata is unavailable can be omitted until DuckDB binds it. Use a single-level active schema. Unrelated schemas and attached databases are outside the planner's scope. Put the intended database and schema first with `USE`.
 
-Configure credentials in the process environment before starting DuckDB. No secret is accepted as a SQL setting. The default provider mode is `jev`. Use `SET beak_provider='auto'` for recovery or `SET beak_provider='openai'` for OpenAI alone. The second argument overrides that setting for one call.
+## Ask a question with Jev
 
-| Mode | Credential and request |
-| --- | --- |
-| `jev` | `TYPESAFE_API_KEY` authenticates HTTPS requests to `api.typesafe.ai/v1/systemone` for `jev-1.16.0`. |
-| `openai` | `OPENAI_API_KEY` authenticates HTTPS requests to `api.openai.com/v1/responses`. The model defaults to `gpt-6.1-terra`. `BEAK_OPENAI_MODEL` can select a model supporting strict structured output. |
-| `auto` | Jev first. A refusal, rejection or provider error starts an independent OpenAI attempt. Clarifications pause for an answer. |
-| `compare` | `beak_plan` only. Run both independently and return Jev's plan with the OpenAI plan under `openai`. To execute and compare row sets, use the Python playground. |
+Set `TYPESAFE_API_KEY` in the process environment before starting DuckDB. Get a key from [TypeSafe](https://console.typesafe.ai/). The extension accepts no secret as a SQL setting. DuckDB must allow external access for inference.
 
-The selected providers can receive the question and its literals, date, clarification choices, names and types of visible fields, relation and join information, possible operations, and compiled SQL for verification. No result rows or sampled values are sent by the native code. Names can themselves contain sensitive data. Filter values typed into a question can also appear in SQL. Credentials are sent in the respective authorization header. The native transport uses fixed HTTPS hosts and disables redirects and proxies. OpenAI requests specify `store=false`. DuckDB's external access switch must permit remote inference. See `README.md` for the Python-only category indexing options and direct text-to-SQL path.
-
-Each call below can involve multiple paid requests. `beak_ask` runs at bind time, so preparing or explaining SQL can also generate requests. These are usage examples, separate from the offline tests.
+Each statement below starts a new plan and can make multiple paid requests. DuckDB binds `beak_ask` when it prepares a query, so even `PREPARE` or `EXPLAIN` can incur charges. Use a single constant question per statement.
 
 ```sql
 SELECT beak_plan('Average value per station');
-SELECT beak_sql('Average value per station', 'jev');
-FROM beak_ask('Average value per station', 'jev', '{"dataset":"readings"}');
+SELECT beak_sql('Average value per station');
+FROM beak_ask('Average value per station');
 ```
 
-`beak_plan` returns JSON text with status, selected decisions, provider, and reported token usage. A clarification includes a key and allowed options. Repeat the question with a JSON object of selected keys and values as the third argument. Successful plans contain SQL. `beak_sql` returns that text, while `beak_ask` binds a single compiled SELECT as a typed subquery. Both stop on unaccepted plans. Ask one constant question per statement. Treat reported usage as diagnostic information, not a billing limit.
+`beak_plan` returns JSON text with the status, decisions and reported usage. Successful plans include SQL. `beak_sql` returns the SQL text, while `beak_ask` binds the compiled SELECT as a typed subquery. Both stop if the plan is declined or needs clarification. For the three readings above, the expected averages are 3 for station A and 8 for station B. To run the exact SQL you reviewed, copy it into DuckDB.
+
+If the status is `clarify`, use the returned `key` and one of the keys in `options` to answer. All three reporting functions accept an optional second argument containing a JSON object of string choices. For example, if Beak asks which table supplies the records and offers `readings`, repeat the question with that choice.
+
+```sql
+SELECT beak_plan('Average value per station', '{"dataset":"readings"}');
+```
+
+## What Jev receives
+
+The extension sends requests to `https://api.typesafe.ai/v1/systemone` for `jev-1.16.0`. The key travels in the authorization header. The transport disables redirects and proxies.
+
+Requests can include the question, current date, clarification choices, visible table and column names, types, relationships, decision options and compiled SQL for verification. The extension sends no result rows or sampled values. Names can contain sensitive information, and values you type into a question can appear in SQL. Reported usage is diagnostic and does not cap billing.
 
 ## Scope
 
-The native compiler handles one SELECT with detail columns or grouped metrics, simple AND or OR filters, date buckets, inner and left joins, aggregate thresholds, ordering and limits. It searches declared and inferred join paths and checks a separate intent decision. It quotes identifiers and constructs conditions locally. Provider outputs are validated menu selections. Paths and intent checks can still be wrong. Inspect plans for consequential queries.
+The native compiler handles one SELECT with detail columns or grouped metrics, simple AND or OR filters, date buckets, inner and left joins, aggregate thresholds, ordering and limits. It searches declared and inferred join paths and checks a separate intent decision. It validates Jev's selections, quotes identifiers and constructs conditions locally. Paths and intent checks can still be wrong. Inspect plans for consequential queries.
 
 Native limits include 1–150 relations, 1,200 input fields, a shortlist of 180 fields for wide catalogs, 6,000 question bytes, 12 outputs, six input filters, two aggregate filters and six sort keys. Unsupported shapes can be declined. Native SQL runs under the caller's settings without automatic row or runtime caps. Python's larger compiler also covers multi-stage and window reports.

@@ -8,7 +8,6 @@
 #include "duckdb/catalog/catalog_entry/view_catalog_entry.hpp"
 #include "duckdb/catalog/catalog_search_path.hpp"
 #include "duckdb/main/client_data.hpp"
-#include "duckdb/main/config.hpp"
 #include "duckdb/main/database_manager.hpp"
 #include "duckdb/parser/constraints/foreign_key_constraint.hpp"
 #include "duckdb/parser/constraints/unique_constraint.hpp"
@@ -223,16 +222,9 @@ string SchemaJson(const beak::Schema &schema) {
     return Serialize(obj.get());
 }
 
-struct Outcome {
-    string provider;
-    beak::Plan plan;
-    beak::Usage usage;
-};
-
-Json PlanJson(const Outcome &out) {
+string PlanJson(const beak::Plan &plan, const beak::Usage &stats) {
     Json obj(cJSON_CreateObject(), cJSON_Delete);
-    cJSON_AddStringToObject(obj.get(), "provider", out.provider.c_str());
-    auto &plan = out.plan;
+    cJSON_AddStringToObject(obj.get(), "provider", "jev");
     cJSON_AddStringToObject(obj.get(), "status", plan.status.c_str());
     if (!plan.message.empty()) {
         cJSON_AddStringToObject(obj.get(), "message", plan.message.c_str());
@@ -246,11 +238,11 @@ Json PlanJson(const Outcome &out) {
     }
     AddMenu(obj.get(), "decisions", plan.decisions);
     auto usage = cJSON_AddObjectToObject(obj.get(), "usage");
-    cJSON_AddStringToObject(usage, "model", out.usage.model.c_str());
-    cJSON_AddNumberToObject(usage, "calls", static_cast<double>(out.usage.calls));
-    cJSON_AddNumberToObject(usage, "input_tokens", static_cast<double>(out.usage.input_tokens));
-    cJSON_AddNumberToObject(usage, "output_tokens", static_cast<double>(out.usage.output_tokens));
-    return obj;
+    cJSON_AddStringToObject(usage, "model", stats.model.c_str());
+    cJSON_AddNumberToObject(usage, "calls", static_cast<double>(stats.calls));
+    cJSON_AddNumberToObject(usage, "input_tokens", static_cast<double>(stats.input_tokens));
+    cJSON_AddNumberToObject(usage, "output_tokens", static_cast<double>(stats.output_tokens));
+    return Serialize(obj.get());
 }
 
 unique_ptr<SelectStatement> ReportStatement(const string &sql) {
@@ -273,52 +265,33 @@ string Ask(ClientContext &context, const vector<Value> &args, bool explain) {
             throw InvalidInputException("Use non-null Beak arguments without NUL characters");
         }
     }
-    Value setting;
-    if (!context.TryGetCurrentSetting("beak_provider", setting)) {
-        throw InvalidInputException("Missing Beak provider setting");
-    }
-    const auto mode = args.size() >= 2 ? args[1].GetValue<string>() : setting.GetValue<string>();
-    if (mode != "jev" && mode != "openai" && mode != "auto" && !(explain && mode == "compare")) {
-        throw InvalidInputException("Choose jev, openai, auto, or compare (beak_plan only)");
-    }
     const auto question = args[0].GetValue<string>();
-    const auto choices = args.size() == 3 ? ParseChoices(args[2].GetValue<string>()) : beak::Menu{};
+    const auto choices = args.size() == 2 ? ParseChoices(args[1].GetValue<string>()) : beak::Menu{};
     const auto schema = Inspect(context);
     const auto today = Timestamp::ToString(Timestamp::GetCurrentTimestamp()).substr(0, 10);
-    auto run = [&](const string &name) {
-        Outcome out{name, {}, {}};
-        try {
-            Value external;
-            if (!context.TryGetCurrentSetting("enable_external_access", external) ||
-                !external.GetValue<bool>()) {
-                throw beak::ProviderError("DuckDB has disabled external access");
-            }
-            out.plan = beak::Compile(schema, question, choices, today, beak::Provider(name, out.usage));
-            if (out.plan.status == "ok") {
-                ReportStatement(out.plan.sql);
-            }
-        } catch (const beak::ProviderError &error) {
-            out.plan.status = "error";
-            out.plan.message = error.what();
+    beak::Plan plan;
+    beak::Usage usage;
+    try {
+        Value external;
+        if (!context.TryGetCurrentSetting("enable_external_access", external) ||
+            !external.GetValue<bool>()) {
+            throw beak::ProviderError("DuckDB has disabled external access");
         }
-        return out;
-    };
-    auto first = run(mode == "openai" ? "openai" : "jev");
-    const bool recover = mode == "auto" && (first.plan.status == "unsupported" || first.plan.status == "error");
-    auto selected = recover ? run("openai") : first;
+        plan = beak::Compile(schema, question, choices, today, beak::Provider(usage));
+        if (plan.status == "ok") {
+            ReportStatement(plan.sql);
+        }
+    } catch (const beak::ProviderError &error) {
+        plan.status = "error";
+        plan.message = error.what();
+    }
     if (explain) {
-        auto result = PlanJson(selected);
-        if (recover) {
-            cJSON_AddItemToObject(result.get(), "first_attempt", PlanJson(first).release());
-        } else if (mode == "compare") {
-            cJSON_AddItemToObject(result.get(), "openai", PlanJson(run("openai")).release());
-        }
-        return Serialize(result.get());
+        return PlanJson(plan, usage);
     }
-    if (selected.plan.status != "ok") {
-        throw InvalidInputException("Beak: %s (use beak_plan for details)", selected.plan.message);
+    if (plan.status != "ok") {
+        throw InvalidInputException("Beak: %s (use beak_plan for details)", plan.message);
     }
-    return selected.plan.sql;
+    return plan.sql;
 }
 
 template <bool EXPLAIN>
@@ -329,7 +302,7 @@ void Scalar(DataChunk &chunk, ExpressionState &state, Vector &result) {
     vector<Value> args;
     for (idx_t i = 0; i < chunk.ColumnCount(); i++) {
         if (chunk.data[i].GetVectorType() != VectorType::CONSTANT_VECTOR) {
-            throw InvalidInputException("Beak requires a constant question and options");
+            throw InvalidInputException("Beak requires a constant question and clarifications");
         }
         args.push_back(chunk.GetValue(i, 0));
     }
@@ -358,7 +331,6 @@ using Loader = ExtensionLoader;
 #else
 struct Loader {
     DatabaseInstance &instance;
-    DatabaseInstance &GetDatabaseInstance() { return instance; }
     template <class Function>
     void RegisterFunction(Function function) {
         ExtensionUtil::RegisterFunction(instance, std::move(function));
@@ -379,14 +351,12 @@ void ConfigureScalar(ScalarFunction &function) {
 }
 
 void RegisterBeak(Loader &loader) {
-    DBConfig::GetConfig(loader.GetDatabaseInstance()).AddExtensionOption(
-        "beak_provider", "Beak provider mode (jev, openai, auto)", LogicalType::VARCHAR, Value("jev"));
     ScalarFunction schema("beak_schema", vector<LogicalType>{}, LogicalType::VARCHAR, SchemaFunction);
     ConfigureScalar(schema);
     loader.RegisterFunction(std::move(schema));
     ScalarFunctionSet plans("beak_plan"), sql("beak_sql");
     TableFunctionSet ask("beak_ask");
-    for (idx_t n = 1; n <= 3; ++n) {
+    for (idx_t n = 1; n <= 2; ++n) {
         vector<LogicalType> types(n, LogicalType::VARCHAR);
         ScalarFunction p("beak_plan", types, LogicalType::VARCHAR, Scalar<true>);
         ScalarFunction s("beak_sql", types, LogicalType::VARCHAR, Scalar<false>);

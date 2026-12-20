@@ -93,9 +93,9 @@ FROM beak_ask('How many readings are there?');
 
 `beak_plan` returns JSON with the decision or clarification. `beak_sql` returns accepted SQL. `beak_ask` runs it. The last two raise an error if the plan is declined. Use a constant question. Passing a column to a Python model function can make a billable request for every row.
 
-## Choose a provider
+## Choose a mode in the Python CLI or playground
 
-The CLI accepts `--mode` with a question. In the playground, choose a mode before running the question.
+The Python CLI accepts `--mode` with a question. In the playground, choose a mode before running the question.
 
 | Mode | What happens |
 | --- | --- |
@@ -110,21 +110,24 @@ OpenAI uses `OPENAI_API_KEY`. Set both keys for recovery or comparison. The CLI�
 
 The [native extension](https://github.com/arslnb/beak-duckdb/blob/main/NATIVE.md) is a separate C++ build. Follow the build guide for DuckDB **v2.0.1** and your platform. The Python package doesn’t install a native module. Use one registration method per database instance.
 
-After loading the extension, `SELECT beak_schema();` shows the active catalog without contacting a provider. The three reporting functions above are available too. Set `beak_provider` to `jev`, `openai` or `auto`. A second argument overrides it for one call.
+The native extension uses Jev exclusively. After loading it, run `SELECT beak_schema();` to inspect the active catalog offline, without a key. To ask a question, set `TYPESAFE_API_KEY` before starting DuckDB.
 
 ```sql
-SELECT beak_plan('How many readings are there?', 'compare');
+SELECT beak_plan('Show the average temperature in Celsius for each station, warmest first.');
 ```
 
-In the native extension both providers choose from menus, and `compare` returns two plans without executing them. The native compiler handles a single SELECT with joins, filters, date buckets, aggregations, sorting and limits. Use the Python planner for nested aggregations and window functions. Native `beak_ask` can contact a provider when DuckDB binds the query, including during preparation or explanation.
+If Beak asks for clarification, pass your choices as a JSON string in the optional second argument to `beak_plan`, `beak_sql` or `beak_ask`. Each call plans again and can incur charges. DuckDB can invoke `beak_ask` while binding a query, even during `PREPARE` or `EXPLAIN`.
+
+The native compiler handles a single SELECT with joins, filters, date buckets, aggregations, sorting and limits. Use the Python planner for nested aggregations and window functions.
 
 ## What leaves your machine
 
-- **Browsing and schema inspection** stay local. Inference sends your question, schema metadata, relationships and clarification choices to the selected providers. Names and values you type can be sensitive.
-- **Jev and both native providers** can also receive the current date, decision options and candidate SQL, including filter literals. The Python OpenAI path asks OpenAI to write SQL. Beak sends no result rows to either provider.
+- **Browsing and schema inspection** stay local. Inference sends your question, schema metadata, relationships and clarification choices to the selected provider. Names and values you type can be sensitive. Beak sends no result rows.
+- **Jev** can also receive the current date, decision options and candidate SQL, including filter literals, at `api.typesafe.ai/v1/systemone`. The native extension never samples your rows for inference.
+- **Python modes that use OpenAI** ask it to write SQL at `api.openai.com/v1/responses` with `store=false`.
 - **Category matching** is off by default. The Python option `--category-index` samples up to 5,000 rows per text column locally. Matched labels can reach Jev through SQL. Adding `--category-menu` lets Jev see alternative labels too.
 
-Requests go to `api.typesafe.ai/v1/systemone` and `api.openai.com/v1/responses`. OpenAI requests use `store=false`. Check the provider’s data policy before sharing a schema.
+Check the provider’s data policy before sharing a schema.
 
 ## Limits worth knowing
 

@@ -1,4 +1,4 @@
-// A bounded report compiler. Providers select option IDs, never SQL fragments.
+// A bounded report compiler. Jev selects option IDs, never SQL fragments.
 #include "beak.hpp"
 
 #include <algorithm>
@@ -399,16 +399,13 @@ class Compiler {
                 }
                 const auto &vote = entry->second;
                 const string &name = item.first;
-                // Some structured-choice clients do not report probabilities.
-                if (!vote.probabilities.empty()) {
-                    auto it = vote.probabilities.find(vote.choice);
-                    if (it == vote.probabilities.end() || !std::isfinite(it->second) ||
-                        it->second < 0 || it->second > 1) {
-                        throw ProviderError("Invalid decision probability.");
-                    }
-                    if (name == "root" && it->second < 0.6 && tables.size() > 1) Clarify("dataset");
-                    if (name == "verify" && it->second < 0.8) Unsupported("Intent check was uncertain.");
+                auto it = vote.probabilities.find(vote.choice);
+                if (it == vote.probabilities.end() || !std::isfinite(it->second) ||
+                    it->second < 0 || it->second > 1) {
+                    throw ProviderError("Invalid decision probability.");
                 }
+                if (name == "root" && it->second < 0.6 && tables.size() > 1) Clarify("dataset");
+                if (name == "verify" && it->second < 0.8) Unsupported("Intent check was uncertain.");
                 selected[name] = vote.choice;
             }
             batch.clear();

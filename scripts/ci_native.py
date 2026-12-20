@@ -65,7 +65,7 @@ def test_production(build):
     env = {
         k: v
         for k, v in os.environ.items()
-        if k.upper() not in {"TYPESAFE_API_KEY", "OPENAI_API_KEY", "LOCAL_EXTENSION_REPO"}
+        if k.upper() not in {"TYPESAFE_API_KEY", "LOCAL_EXTENSION_REPO"}
         and not k.upper().startswith("DUCKDB_TEST_")
     }
     result = subprocess.run(

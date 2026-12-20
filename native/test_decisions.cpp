@@ -2,14 +2,14 @@
 #include "beak.hpp"
 
 namespace beak {
-Decide Provider(const std::string &provider, Usage &usage) {
-    return [provider, &usage](const std::string &state, const Tasks &tasks) {
-        usage.model = "offline-" + provider;
+Decide Provider(Usage &usage) {
+    return [&usage](const std::string &state, const Tasks &tasks) {
+        usage.model = "offline-jev";
         ++usage.calls;
         if (state.find("UNSHARED") != std::string::npos) {
             throw ProviderError("Data crossed the metadata boundary");
         }
-        if (state.find("recover") != std::string::npos && provider == "jev") {
+        if (state.find("unavailable") != std::string::npos) {
             throw ProviderError("Simulated provider unavailable");
         }
         const bool grouped = state.find("grouped report") != std::string::npos;

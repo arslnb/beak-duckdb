@@ -31,15 +31,30 @@ SELECT contains(beak_plan(''), 'unsupported')::INTEGER
 ----
 1
 
-statement error
-SELECT beak_plan('count', 'unknown')
+query I
+SELECT contains(beak_plan('', '{}'), '"provider":"jev"')::INTEGER
 ----
-Choose jev
+1
 
 statement error
-SELECT beak_sql('count', 'jev', '[]')
+SELECT beak_plan('count', 'bad')
 ----
 clarifications
+
+statement error
+SELECT beak_sql('count', '[]')
+----
+clarifications
+
+statement error
+FROM beak_ask('count', '{"dataset":"measurements","dataset":"other"}')
+----
+unique clarification keys
+
+statement error
+SELECT beak_plan('count', '{}', '{}')
+----
+Binder Error
 
 # Rejecting a request must leave the current database usable.
 query I

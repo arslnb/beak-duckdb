@@ -42,8 +42,8 @@ struct Script {
                 } else if (picks.count(name)) answer = picks.at(name);
                 else if (name.find("use_") == 0) answer = name == "use_f191" ? "yes" : "no";
                 Check(menu.count(answer) == 1, "missing script choice for " + name + " (" + answer + ")");
-                votes[name].choice = answer; // Structured responses omit probability vectors.
-                if (weak == name) votes[name].probabilities[answer] = 0.52;
+                const double probability = weak == name ? 0.52 : 1.0;
+                votes[name] = {answer, {{answer, probability}}, probability};
             }
             Check(options <= 800, "combined option count");
             return votes;
@@ -186,14 +186,21 @@ void FailClosed() {
     veto.picks["verify"] = "pass";
     veto.weak = "verify";
     Check(veto.Run(schema, "How many readings?").sql.empty(), "accepted weak review");
-    try {
-        Compile(schema, "Count", {}, "2025-06-07", [](const string &, const Tasks &tasks) {
-            Votes invalid;
-            for (const auto &task : tasks) invalid[task.first].choice = "not an option";
-            return invalid;
-        });
-        throw std::runtime_error("invalid decision accepted");
-    } catch (const ProviderError &) {
+    for (bool missing_score : {false, true}) {
+        try {
+            Compile(schema, "Count", {}, "2025-06-07", [=](const string &, const Tasks &tasks) {
+                Votes invalid;
+                for (const auto &[id, task] : tasks) {
+                    invalid[id].choice = missing_score ? task.options.begin()->first : "not an option";
+                }
+                return invalid;
+            });
+            throw std::runtime_error("invalid decision accepted");
+        } catch (const ProviderError &error) {
+            Check(string(error.what()) == (missing_score ? "Invalid decision probability."
+                                                          : "Provider returned an invalid decision."),
+                  "wrong decision error");
+        }
     }
 }
 

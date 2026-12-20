@@ -28,8 +28,8 @@ struct Usage {
 struct ProviderError : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
-// provider is "jev" or "openai". Usage must outlive the callable.
-Decide Provider(const std::string &provider, Usage &usage);
+// The Jev client records usage in the caller's counter, which must outlive it.
+Decide Provider(Usage &usage);
 
 struct Column {
     std::string name, type;
