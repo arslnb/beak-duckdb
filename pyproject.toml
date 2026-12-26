@@ -1,7 +1,7 @@
 [project]
 name = "beak-duckdb"
 version = "0.1.0"
-description = "Ask questions about a DuckDB database and inspect how Jev turns them into SQL."
+description = "Ask questions about DuckDB in plain English. Jev 1.16 picks the fields and operations, and Beak builds SQL locally."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]

@@ -1,17 +1,17 @@
 # Beak
 
-Beak lets you ask questions about a DuckDB database and see how the answer was put together. Open a file in the local browser, look through the tables, then ask a question in plain English. You can inspect the SQL before you run it.
+Beak turns plain English questions into SQL for DuckDB. Use it from Python, the command line or a local browser. You can inspect the decisions behind a query and read the SQL before you run it.
 
 Say you have a few days of weather readings. “Which station was warmest?” sounds straightforward. The station with the highest reading might have had the coldest mornings, too. Do you want the highest reading or the highest average?
 
-That distinction is why Beak makes the decisions visible. By default, [Jev](https://typesafe.ai/) chooses from the tables, fields and operations available for your question. Beak assembles the SQL locally and asks Jev to check it against what you wrote. If a choice is ambiguous, Beak can ask you to settle it.
+By default, [Jev](https://typesafe.ai/) (`jev-1.16.0`) chooses from the tables, fields and operations available for your question. Beak assembles candidate queries locally and asks Jev to check them against what you wrote. If a choice is ambiguous, Beak can ask you to settle it.
 
 ## Try it with four rows
 
-You’ll need Python 3.11 or newer. From a [source checkout](https://github.com/arslnb/beak-duckdb), run this in a virtual environment.
+In an active virtual environment with Python 3.11 or newer, install the [Python package](https://pypi.org/project/beak-duckdb/) with [uv](https://docs.astral.sh/uv/).
 
 ```sh
-python -m pip install .
+uv pip install beak-duckdb
 ```
 
 If you have a DuckDB file already, skip the next block and use its path. Otherwise, run this once in Python in a directory without a `weather.duckdb` file.
@@ -105,6 +105,21 @@ The Python CLI accepts `--mode` with a question. In the playground, choose a mod
 | `compare` | Run both independently and compare the results in order. Include a sort order if you care about row order. |
 
 OpenAI uses `OPENAI_API_KEY`. Set both keys for recovery or comparison. The CLI’s `--plan-only` flag and the Python `beak.install` interface use Jev.
+
+## How often did Beak get the answer right?
+
+The [benchmark study](https://arslnb.com/beak/#benchmark-results) compared two Jev versions using the same Python planner within each test. A correct answer had to match the rows returned by a reference query. Follow-up answers were scripted.
+
+| Test | Jev 1.14 | Jev 1.16 |
+| --- | ---: | ---: |
+| Reporting, with catalogs for three databases | 416/622 (66.9%) | 491/622 (78.9%) |
+| General planner, without reporting catalogs | 361/722 (50.0%) | 555/722 (76.9%) |
+
+The second test reused the 622 questions and added 100 about marine research. It enabled category matching and showed Jev candidate labels. Both options are off by default. Of the 555 correct answers, 550 needed no clarification.
+
+On the 622 questions, GPT-6.1 Terra got 525 right on its own. Replaying its saved results for Jev 1.16’s 114 declines recovered 93 more answers, bringing Jev’s total with fallback to **584/622 (93.9%)**. This was an offline replay. The Python `auto` mode makes a fresh request when it falls back.
+
+These results describe the benchmark setups. The native extension has a separate compiler.
 
 ## Run inside DuckDB without Python
 
